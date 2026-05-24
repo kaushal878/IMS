@@ -1,4 +1,4 @@
-# Shop Stock — Biratnagar Inventory System
+# Shop Stock — Sajilo Inventory System
 
 A **lightweight, offline-first** inventory web app for small shops in Biratnagar, Nepal (kirana, hardware, clothing, wholesalers).
 
