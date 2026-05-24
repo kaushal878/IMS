@@ -2,7 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 
-require('./db');
+const { connectMongo } = require('./mongo');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -27,11 +27,19 @@ app.use((req, res) => {
   res.status(404).send('Page not found. Open http://localhost:' + PORT);
 });
 
-app.listen(PORT, () => {
-  console.log('');
-  console.log('  Biratnagar Shop Inventory');
-  console.log('  -------------------------');
-  console.log(`  Open: http://localhost:${PORT}`);
-  console.log('  Works offline on this computer.');
-  console.log('');
+async function startServer() {
+  await connectMongo();
+  app.listen(PORT, () => {
+    console.log('');
+    console.log('  Biratnagar Shop Inventory');
+    console.log('  -------------------------');
+    console.log(`  Open: http://localhost:${PORT}`);
+    console.log('  Works offline on this computer.');
+    console.log('');
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
 });

@@ -1,17 +1,21 @@
 const express = require('express');
-const { db } = require('../db');
+const { getMongo, toObjectId, normalizeTransaction } = require('../mongo');
 const { localDateStr } = require('../utils');
 
 const router = express.Router();
 
-router.post('/', (req, res) => {
+router.post('/', async (req, res) => {
   const { product_id, quantity } = req.body;
   const qty = Number(quantity);
   if (!product_id || !qty || qty <= 0) {
     return res.status(400).json({ error: 'Select product and enter quantity' });
   }
 
-  const product = db.prepare('SELECT * FROM products WHERE id = ?').get(product_id);
+  const db = getMongo();
+  const products = db.collection('products');
+  const transactions = db.collection('transactions');
+
+  const product = await products.findOne({ _id: toObjectId(product_id) });
   if (!product) return res.status(404).json({ error: 'Product not found' });
   if (product.quantity < qty) {
     return res.status(400).json({ error: `Not enough stock. Available: ${product.quantity}` });
@@ -19,43 +23,87 @@ router.post('/', (req, res) => {
 
   const unitPrice = product.selling_price;
   const total = unitPrice * qty;
+  const now = new Date();
+  const created_at = now.toISOString();
+  const created_date = localDateStr(now);
 
-  let txId;
-  const run = db.transaction(() => {
-    db.prepare('UPDATE products SET quantity = quantity - ?, updated_at = datetime(\'now\', \'localtime\') WHERE id = ?')
-      .run(qty, product_id);
-    const info = db.prepare(`
-      INSERT INTO transactions (product_id, type, quantity, unit_price, total, note)
-      VALUES (?, 'sale', ?, ?, ?, 'Daily sale')
-    `).run(product_id, qty, unitPrice, total);
-    txId = info.lastInsertRowid;
+  const updatedProduct = await products.findOneAndUpdate(
+    { _id: toObjectId(product_id), quantity: { $gte: qty } },
+    {
+      $inc: { quantity: -qty },
+      $set: { updated_at: created_at },
+    },
+    { returnDocument: 'after' }
+  );
+
+  if (!updatedProduct.value) {
+    return res.status(400).json({ error: `Not enough stock. Available: ${product.quantity}` });
+  }
+
+  const info = await transactions.insertOne({
+    product_id: toObjectId(product_id),
+    type: 'sale',
+    quantity: qty,
+    unit_price: unitPrice,
+    total,
+    note: 'Daily sale',
+    created_at,
+    created_date,
   });
 
-  run();
+  const sale = await transactions.aggregate([
+    { $match: { _id: info.insertedId } },
+    {
+      $lookup: {
+        from: 'products',
+        localField: 'product_id',
+        foreignField: '_id',
+        as: 'product',
+      },
+    },
+    { $unwind: { path: '$product', preserveNullAndEmptyArrays: true } },
+    {
+      $addFields: {
+        product_name: '$product.name',
+        category: '$product.category',
+        buying_price: '$product.buying_price',
+      },
+    },
+    { $project: { product: 0 } },
+  ]).next();
 
-  const sale = db.prepare(`
-    SELECT t.*, p.name AS product_name, p.category, p.buying_price
-    FROM transactions t
-    JOIN products p ON p.id = t.product_id
-    WHERE t.id = ?
-  `).get(txId);
-
-  res.status(201).json(sale);
+  res.status(201).json(normalizeTransaction(sale));
 });
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const { date } = req.query;
   const day = date || localDateStr();
+  const db = getMongo();
+  const transactions = db.collection('transactions');
 
-  const sales = db.prepare(`
-    SELECT t.*, p.name AS product_name, p.category, p.buying_price
-    FROM transactions t
-    JOIN products p ON p.id = t.product_id
-    WHERE t.type = 'sale' AND date(t.created_at) = date(?)
-    ORDER BY t.created_at DESC
-  `).all(day);
+  const sales = await transactions.aggregate([
+    { $match: { type: 'sale', created_date: day } },
+    {
+      $lookup: {
+        from: 'products',
+        localField: 'product_id',
+        foreignField: '_id',
+        as: 'product',
+      },
+    },
+    { $unwind: { path: '$product', preserveNullAndEmptyArrays: true } },
+    {
+      $addFields: {
+        product_name: '$product.name',
+        category: '$product.category',
+        buying_price: '$product.buying_price',
+      },
+    },
+    { $project: { product: 0 } },
+    { $sort: { created_at: -1 } },
+  ]).toArray();
 
-  res.json({ date: day, sales });
+  res.json({ date: day, sales: sales.map(normalizeTransaction) });
 });
 
 module.exports = router;

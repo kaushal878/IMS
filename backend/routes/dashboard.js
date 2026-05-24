@@ -1,44 +1,72 @@
 const express = require('express');
-const { db } = require('../db');
+const { getMongo, normalizeTransaction } = require('../mongo');
 const { localDateStr } = require('../utils');
 
 const router = express.Router();
 
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   const today = localDateStr();
+  const db = getMongo();
+  const products = db.collection('products');
+  const transactions = db.collection('transactions');
 
-  const totalProducts = db.prepare('SELECT COUNT(*) AS c FROM products').get().c;
+  const totalProducts = await products.countDocuments();
 
-  const stockValue = db.prepare(`
-    SELECT COALESCE(SUM(quantity * buying_price), 0) AS value FROM products
-  `).get().value;
+  const stockValueResult = await products
+    .aggregate([
+      {
+        $group: {
+          _id: null,
+          value: { $sum: { $multiply: ['$quantity', '$buying_price'] } },
+        },
+      },
+    ])
+    .toArray();
+  const stockValue = stockValueResult[0]?.value || 0;
 
-  const todaySales = db.prepare(`
-    SELECT COALESCE(SUM(total), 0) AS total FROM transactions
-    WHERE type = 'sale' AND date(created_at) = date(?)
-  `).get(today).total;
+  const todaySalesResult = await transactions
+    .aggregate([
+      { $match: { type: 'sale', created_date: today } },
+      { $group: { _id: null, total: { $sum: '$total' } } },
+    ])
+    .toArray();
+  const todaySales = todaySalesResult[0]?.total || 0;
 
-  const lowStock = db.prepare(`
-    SELECT * FROM products WHERE quantity <= low_stock_threshold
-    ORDER BY quantity ASC, name ASC
-    LIMIT 20
-  `).all();
+  const lowStock = await products
+    .find({ $expr: { $lte: ['$quantity', '$low_stock_threshold'] } })
+    .sort({ quantity: 1, name: 1 })
+    .limit(20)
+    .toArray();
 
-  const recentSales = db.prepare(`
-    SELECT t.*, p.name AS product_name
-    FROM transactions t
-    JOIN products p ON p.id = t.product_id
-    WHERE t.type = 'sale'
-    ORDER BY t.created_at DESC
-    LIMIT 5
-  `).all();
+  const recentSales = await transactions
+    .aggregate([
+      { $match: { type: 'sale' } },
+      { $sort: { created_at: -1 } },
+      { $limit: 5 },
+      {
+        $lookup: {
+          from: 'products',
+          localField: 'product_id',
+          foreignField: '_id',
+          as: 'product',
+        },
+      },
+      { $unwind: { path: '$product', preserveNullAndEmptyArrays: true } },
+      {
+        $addFields: {
+          product_name: '$product.name',
+        },
+      },
+      { $project: { product: 0 } },
+    ])
+    .toArray();
 
   res.json({
     totalProducts,
     stockValue,
     todaySales,
     lowStock,
-    recentSales,
+    recentSales: recentSales.map(normalizeTransaction),
     today,
   });
 });

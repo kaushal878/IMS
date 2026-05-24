@@ -1,50 +1,72 @@
 const express = require('express');
-const { db } = require('../db');
+const { getMongo, normalizeTransaction } = require('../mongo');
 const { localDateStr } = require('../utils');
 
 const router = express.Router();
 
-router.get('/daily', (req, res) => {
+router.get('/daily', async (req, res) => {
   const date = req.query.date || localDateStr();
+  const db = getMongo();
+  const transactions = db.collection('transactions');
 
-  const sales = db.prepare(`
-    SELECT t.*, p.name AS product_name, p.category, p.buying_price
-    FROM transactions t
-    JOIN products p ON p.id = t.product_id
-    WHERE t.type = 'sale' AND date(t.created_at) = date(?)
-    ORDER BY t.created_at DESC
-  `).all(date);
+  const sales = await transactions
+    .aggregate([
+      { $match: { type: 'sale', created_date: date } },
+      {
+        $lookup: {
+          from: 'products',
+          localField: 'product_id',
+          foreignField: '_id',
+          as: 'product',
+        },
+      },
+      { $unwind: { path: '$product', preserveNullAndEmptyArrays: true } },
+      {
+        $addFields: {
+          product_name: '$product.name',
+          category: '$product.category',
+          buying_price: '$product.buying_price',
+        },
+      },
+      { $project: { product: 0 } },
+      { $sort: { created_at: -1 } },
+    ])
+    .toArray();
 
   let totalRevenue = 0;
   let totalCost = 0;
   for (const s of sales) {
     totalRevenue += s.total;
-    totalCost += s.buying_price * s.quantity;
+    totalCost += (s.buying_price || 0) * s.quantity;
   }
 
   res.json({
     date,
-    sales,
+    sales: sales.map(normalizeTransaction),
     totalRevenue,
     estimatedProfit: totalRevenue - totalCost,
     transactionCount: sales.length,
   });
 });
 
-router.get('/low-stock', (req, res) => {
-  const items = db.prepare(`
-    SELECT * FROM products WHERE quantity <= low_stock_threshold
-    ORDER BY quantity ASC, name ASC
-  `).all();
+router.get('/low-stock', async (req, res) => {
+  const db = getMongo();
+  const products = db.collection('products');
+  const items = await products
+    .find({ $expr: { $lte: ['$quantity', '$low_stock_threshold'] } })
+    .sort({ quantity: 1, name: 1 })
+    .toArray();
   res.json(items);
 });
 
-router.get('/export/csv', (req, res) => {
-  const products = db.prepare('SELECT * FROM products ORDER BY name').all();
+router.get('/export/csv', async (req, res) => {
+  const db = getMongo();
+  const products = await db.collection('products').find().sort({ name: 1 }).toArray();
   const headers = ['id', 'name', 'category', 'buying_price', 'selling_price', 'quantity', 'supplier', 'low_stock_threshold'];
   const lines = [headers.join(',')];
   for (const p of products) {
-    lines.push(headers.map((h) => `"${String(p[h] ?? '').replace(/"/g, '""')}"`).join(','));
+    const normalized = { id: p._id.toString(), ...p };
+    lines.push(headers.map((h) => `"${String(normalized[h] ?? '').replace(/"/g, '""')}"`).join(','));
   }
   const csv = lines.join('\n');
   res.setHeader('Content-Type', 'text/csv');
@@ -52,7 +74,7 @@ router.get('/export/csv', (req, res) => {
   res.send(csv);
 });
 
-router.post('/import/csv', (req, res) => {
+router.post('/import/csv', async (req, res) => {
   const { csv } = req.body;
   if (!csv || typeof csv !== 'string') {
     return res.status(400).json({ error: 'CSV data required' });
@@ -92,32 +114,37 @@ router.post('/import/csv', (req, res) => {
     return row;
   };
 
-  let imported = 0;
-  const insert = db.prepare(`
-    INSERT INTO products (name, category, buying_price, selling_price, quantity, supplier, low_stock_threshold)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
+  const now = new Date();
+  const created_at = now.toISOString();
+  const created_date = localDateStr(now);
+  const db = getMongo();
+  const products = db.collection('products');
 
-  const run = db.transaction(() => {
-    for (let i = 1; i < lines.length; i++) {
-      const row = parseRow(lines[i]);
-      if (!row.name) continue;
-      insert.run(
-        row.name,
-        row.category || 'Other',
-        Number(row.buying_price) || 0,
-        Number(row.selling_price) || 0,
-        Number(row.quantity) || 0,
-        row.supplier || null,
-        Number(row.low_stock_threshold) || 5
-      );
-      imported++;
-    }
-  });
+  const seedItems = [];
+  for (let i = 1; i < lines.length; i++) {
+    const row = parseRow(lines[i]);
+    if (!row.name) continue;
+    seedItems.push({
+      name: row.name,
+      category: row.category || 'Other',
+      buying_price: Number(row.buying_price) || 0,
+      selling_price: Number(row.selling_price) || 0,
+      quantity: Number(row.quantity) || 0,
+      supplier: row.supplier || null,
+      low_stock_threshold: Number(row.low_stock_threshold) || 5,
+      created_at,
+      updated_at: created_at,
+      created_date,
+    });
+  }
+
+  if (seedItems.length === 0) {
+    return res.status(400).json({ error: 'No valid records found in CSV' });
+  }
 
   try {
-    run();
-    res.json({ success: true, imported });
+    const insertResult = await products.insertMany(seedItems);
+    res.json({ success: true, imported: insertResult.insertedCount });
   } catch (e) {
     res.status(400).json({ error: e.message });
   }

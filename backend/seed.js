@@ -1,4 +1,5 @@
-const { db } = require('./db');
+const { connectMongo, getMongo } = require('./mongo');
+const { localDateStr } = require('./utils');
 
 const products = [
   { name: 'Sunflower Oil 1L', category: 'Kirana', buying_price: 180, selling_price: 210, quantity: 24, supplier: 'Pashupati Traders', low_stock_threshold: 5 },
@@ -9,34 +10,48 @@ const products = [
   { name: 'School Notebook', category: 'Other', buying_price: 35, selling_price: 50, quantity: 100, supplier: 'Stationery Mart', low_stock_threshold: 20 },
 ];
 
-const count = db.prepare('SELECT COUNT(*) AS c FROM products').get().c;
-if (count > 0) {
-  console.log('Database already has products. Skipping seed.');
-  process.exit(0);
+async function main() {
+  await connectMongo();
+  const db = getMongo();
+  const productsCol = db.collection('products');
+  const transactions = db.collection('transactions');
+
+  const count = await productsCol.countDocuments();
+  if (count > 0) {
+    console.log('Database already has products. Skipping seed.');
+    process.exit(0);
+  }
+
+  const now = new Date();
+  const created_at = now.toISOString();
+  const created_date = localDateStr(now);
+
+  const productDocs = products.map((product) => ({
+    ...product,
+    created_at,
+    updated_at: created_at,
+    created_date,
+  }));
+
+  const result = await productsCol.insertMany(productDocs);
+  const transactionDocs = products.map((product, index) => ({
+    product_id: result.insertedIds[index],
+    type: 'purchase',
+    quantity: product.quantity,
+    unit_price: product.buying_price,
+    total: product.buying_price * product.quantity,
+    note: 'Opening stock',
+    created_at,
+    created_date,
+  }));
+
+  await transactions.insertMany(transactionDocs);
+
+  console.log(`Seeded ${products.length} sample products.`);
+  console.log('Default admin PIN: 1234 (change in Settings if you add that later)');
 }
 
-const insertProduct = db.prepare(`
-  INSERT INTO products (name, category, buying_price, selling_price, quantity, supplier, low_stock_threshold)
-  VALUES (@name, @category, @buying_price, @selling_price, @quantity, @supplier, @low_stock_threshold)
-`);
-
-const insertTx = db.prepare(`
-  INSERT INTO transactions (product_id, type, quantity, unit_price, total, note)
-  VALUES (@product_id, 'purchase', @quantity, @unit_price, @total, 'Opening stock')
-`);
-
-const seed = db.transaction(() => {
-  for (const p of products) {
-    const info = insertProduct.run(p);
-    insertTx.run({
-      product_id: info.lastInsertRowid,
-      quantity: p.quantity,
-      unit_price: p.buying_price,
-      total: p.buying_price * p.quantity,
-    });
-  }
+main().catch((err) => {
+  console.error('Seeding failed:', err);
+  process.exit(1);
 });
-
-seed();
-console.log(`Seeded ${products.length} sample products.`);
-console.log('Default admin PIN: 1234 (change in Settings if you add that later)');
