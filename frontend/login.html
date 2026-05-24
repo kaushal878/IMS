@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login — Shop Stock</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-emerald-50 min-h-screen flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-lg border border-slate-200 p-8 max-w-md w-full">
+    <div class="text-center mb-6">
+      <i data-lucide="store" class="w-16 h-16 text-emerald-600 mx-auto mb-3"></i>
+      <h1 class="text-2xl font-bold text-slate-800">Welcome</h1>
+      <p class="text-slate-500 mt-1">Biratnagar Inventory System</p>
+    </div>
+
+    <form id="login-form" class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-slate-600 mb-1">Shop Name *</label>
+        <input id="shop-name" type="text" required maxlength="60"
+          class="w-full border border-slate-300 rounded-xl px-4 py-3 text-lg"
+          placeholder="e.g. Ram Kirana Store">
+        <p class="text-xs text-slate-400 mt-1">Shown in the top bar after login</p>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-slate-600 mb-1">Admin PIN *</label>
+        <input id="pin" type="password" inputmode="numeric" maxlength="8" required
+          class="w-full border border-slate-300 rounded-xl px-4 py-4 text-2xl text-center tracking-widest" placeholder="••••">
+      </div>
+      <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-4 rounded-xl text-lg font-semibold">
+        Enter Shop
+      </button>
+    </form>
+
+    <button id="btn-skip" class="w-full mt-4 text-slate-500 text-sm underline">Continue without PIN (local use)</button>
+
+    <div class="mt-8 pt-6 border-t border-slate-200">
+      <p class="text-sm font-medium text-slate-700 mb-3">App features:</p>
+      <ul class="text-sm text-slate-600 space-y-2" id="login-features"></ul>
+    </div>
+    <p class="text-xs text-slate-400 text-center mt-4">Default PIN: 1234</p>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    lucide.createIcons();
+
+    document.getElementById('login-features').innerHTML = APP_FEATURES.map((f) =>
+      `<li class="flex gap-2"><span class="text-emerald-600">•</span><span><strong>${f.title}</strong> — ${f.desc}</span></li>`
+    ).join('');
+
+    if (isLoggedIn()) {
+      document.querySelector('#login-form button[type=submit]').textContent = 'Save Shop Name';
+      const back = document.createElement('a');
+      back.href = 'index.html';
+      back.className = 'block w-full text-center mt-3 text-emerald-700 font-medium';
+      back.textContent = '← Back to Dashboard';
+      document.getElementById('login-form').after(back);
+    }
+
+    (async () => {
+      try {
+        const { shopName } = await api.getShop();
+        if (shopName) document.getElementById('shop-name').value = shopName;
+      } catch {
+        document.getElementById('shop-name').value = getShopName();
+      }
+    })();
+
+    document.getElementById('login-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const pin = document.getElementById('pin').value;
+      const shopName = document.getElementById('shop-name').value.trim();
+      try {
+        const res = await api.login(pin, shopName);
+        setShopName(res.shopName || shopName);
+        sessionStorage.setItem('ems_auth', '1');
+        sessionStorage.removeItem('ems_skip_auth');
+        showToast('Welcome, ' + getShopName(), 'success');
+        window.location.href = 'index.html';
+      } catch (err) {
+        showToast(err.message || 'Wrong PIN', 'error');
+      }
+    };
+
+    document.getElementById('btn-skip').onclick = async () => {
+      const shopName = document.getElementById('shop-name').value.trim() || 'My Shop';
+      setShopName(shopName);
+      try {
+        await api.updateShop('1234', shopName);
+      } catch { /* offline or wrong pin — session name still works */ }
+      sessionStorage.setItem('ems_skip_auth', '1');
+      sessionStorage.setItem('ems_auth', '1');
+      window.location.href = 'index.html';
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sales — Shop Stock</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-100 min-h-screen">
+  <div id="nav"></div>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+    <h1 class="text-2xl font-bold text-slate-800 mb-6">Daily Sales</h1>
+
+    <div class="grid lg:grid-cols-2 gap-6">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+        <h2 class="text-lg font-semibold mb-4">Record Sale</h2>
+        <form id="sale-form" class="space-y-4">
+          <div>
+            <label class="block text-sm font-medium text-slate-600 mb-1">Product *</label>
+            <select id="product_id" required class="w-full border rounded-lg px-4 py-3 text-lg"></select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-600 mb-1">Quantity Sold *</label>
+            <input id="quantity" type="number" min="1" required class="w-full border rounded-lg px-4 py-3 text-lg">
+          </div>
+          <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
+            <p class="text-slate-600">Total Amount</p>
+            <p id="total-preview" class="text-3xl font-bold text-emerald-700">Rs. 0</p>
+          </div>
+          <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-4 rounded-xl text-lg font-semibold flex items-center justify-center gap-2">
+            <i data-lucide="check-circle" class="w-6 h-6"></i>
+            Save Sale
+          </button>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-semibold">Today's Sales</h2>
+          <input type="date" id="sale-date" class="border rounded-lg px-3 py-2">
+        </div>
+        <p id="day-total" class="text-xl font-bold text-amber-600 mb-4">Total: Rs. 0</p>
+        <ul id="sales-list" class="space-y-2 max-h-96 overflow-y-auto"></ul>
+        <p id="sales-empty" class="text-slate-400 hidden">No sales for this day.</p>
+      </div>
+    </div>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    initPage('sales.html');
+    let products = [];
+
+    async function loadProducts() {
+      products = await api.getProducts({});
+      const sel = document.getElementById('product_id');
+      sel.innerHTML = '<option value="">— Choose product —</option>' +
+        products.filter((p) => p.quantity > 0).map((p) =>
+          `<option value="${p.id}" data-price="${p.selling_price}" data-qty="${p.quantity}">${p.name} — ${formatRs(p.selling_price)} (${p.quantity} left)</option>`
+        ).join('');
+      updateTotal();
+    }
+
+    function updateTotal() {
+      const sel = document.getElementById('product_id');
+      const opt = sel.selectedOptions[0];
+      const qty = Number(document.getElementById('quantity').value) || 0;
+      const price = opt ? Number(opt.dataset.price) : 0;
+      document.getElementById('total-preview').textContent = formatRs(price * qty);
+    }
+
+    async function loadSalesList() {
+      const date = document.getElementById('sale-date').value || todayStr();
+      try {
+        const { sales } = await api.getSales(date);
+        const list = document.getElementById('sales-list');
+        const empty = document.getElementById('sales-empty');
+        const total = sales.reduce((s, x) => s + x.total, 0);
+        document.getElementById('day-total').textContent = 'Total: ' + formatRs(total);
+        if (!sales.length) {
+          list.innerHTML = '';
+          empty.classList.remove('hidden');
+          return;
+        }
+        empty.classList.add('hidden');
+        list.innerHTML = sales.map((s) => `
+          <li class="flex justify-between py-2 border-b border-slate-100">
+            <span>${s.product_name} × ${s.quantity}</span>
+            <span class="font-semibold">${formatRs(s.total)}</span>
+          </li>
+        `).join('');
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    }
+
+    document.getElementById('product_id').onchange = updateTotal;
+    document.getElementById('quantity').oninput = updateTotal;
+    document.getElementById('sale-date').value = todayStr();
+    document.getElementById('sale-date').onchange = loadSalesList;
+
+    document.getElementById('sale-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const result = await api.createSale({
+          product_id: document.getElementById('product_id').value,
+          quantity: document.getElementById('quantity').value,
+        });
+        showToast('Sale saved: ' + formatRs(result.total), 'success');
+        document.getElementById('sale-form').reset();
+        document.getElementById('total-preview').textContent = 'Rs. 0';
+        loadProducts();
+        loadSalesList();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+
+    loadProducts();
+    loadSalesList();
+  </script>
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reports — Shop Stock</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-100 min-h-screen">
+  <div id="nav"></div>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+    <h1 class="text-2xl font-bold text-slate-800 mb-6">Reports</h1>
+
+    <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 mb-6 flex flex-wrap gap-3 items-center">
+      <label class="font-medium text-slate-600">Report Date:</label>
+      <input type="date" id="report-date" class="border rounded-lg px-4 py-3 text-lg">
+      <button id="btn-refresh" class="bg-emerald-600 text-white px-6 py-3 rounded-xl text-lg font-semibold">Refresh</button>
+    </div>
+
+    <div class="grid sm:grid-cols-3 gap-4 mb-8">
+      <div class="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
+        <p class="text-slate-500 text-sm">Total Sales</p>
+        <p id="rep-revenue" class="text-2xl font-bold text-amber-600 mt-1">—</p>
+      </div>
+      <div class="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
+        <p class="text-slate-500 text-sm">Estimated Profit</p>
+        <p id="rep-profit" class="text-2xl font-bold text-emerald-700 mt-1">—</p>
+      </div>
+      <div class="bg-white rounded-xl p-5 border border-slate-200 shadow-sm">
+        <p class="text-slate-500 text-sm">Transactions</p>
+        <p id="rep-count" class="text-2xl font-bold text-slate-800 mt-1">—</p>
+      </div>
+    </div>
+
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 mb-8">
+      <h2 class="text-lg font-semibold mb-4">Daily Sales Detail</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left">
+          <thead class="bg-slate-50 text-slate-600">
+            <tr>
+              <th class="p-3">Time</th>
+              <th class="p-3">Product</th>
+              <th class="p-3">Qty</th>
+              <th class="p-3">Amount</th>
+            </tr>
+          </thead>
+          <tbody id="report-table"></tbody>
+        </table>
+      </div>
+      <p id="report-empty" class="text-slate-400 p-4 hidden">No sales on this date.</p>
+    </section>
+
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 mb-8">
+      <h2 class="text-lg font-semibold mb-4 text-red-600 flex items-center gap-2">
+        <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        Low Stock List
+      </h2>
+      <ul id="low-list" class="space-y-2"></ul>
+    </section>
+
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 mb-8">
+      <h2 class="text-lg font-semibold mb-4 flex items-center gap-2">
+        <i data-lucide="store" class="w-5 h-5 text-emerald-600"></i>
+        Shop Settings
+      </h2>
+      <form id="shop-form" class="flex flex-wrap gap-3 items-end max-w-xl">
+        <div class="flex-1 min-w-[200px]">
+          <label class="block text-sm text-slate-600 mb-1">Shop name (top bar)</label>
+          <input id="settings-shop-name" type="text" maxlength="60" class="w-full border rounded-lg px-4 py-3 text-lg" required>
+        </div>
+        <div class="w-32">
+          <label class="block text-sm text-slate-600 mb-1">PIN</label>
+          <input id="settings-pin" type="password" inputmode="numeric" class="w-full border rounded-lg px-4 py-3 text-lg" placeholder="1234">
+        </div>
+        <button type="submit" class="bg-emerald-600 text-white px-6 py-3 rounded-xl text-lg font-semibold">Save Name</button>
+      </form>
+    </section>
+
+    <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+      <h2 class="text-lg font-semibold mb-4">Backup & Restore</h2>
+      <div class="flex flex-wrap gap-3">
+        <button id="btn-export" class="bg-blue-600 text-white px-6 py-3 rounded-xl text-lg font-semibold flex items-center gap-2">
+          <i data-lucide="download" class="w-5 h-5"></i> Export CSV
+        </button>
+        <label class="bg-slate-700 text-white px-6 py-3 rounded-xl text-lg font-semibold cursor-pointer flex items-center gap-2">
+          <i data-lucide="upload" class="w-5 h-5"></i> Import CSV
+          <input type="file" id="import-file" accept=".csv" class="hidden">
+        </label>
+      </div>
+      <p class="text-sm text-slate-500 mt-3">Export saves all products. Import adds products from CSV (does not delete existing).</p>
+    </section>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    initPage('reports.html');
+    document.getElementById('report-date').value = todayStr();
+    document.getElementById('settings-shop-name').value = getShopName();
+
+    document.getElementById('shop-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const shopName = document.getElementById('settings-shop-name').value.trim();
+      const pin = document.getElementById('settings-pin').value;
+      try {
+        const res = await api.updateShop(pin, shopName);
+        setShopName(res.shopName);
+        showToast('Shop name updated in top bar', 'success');
+        initPage('reports.html');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+
+    async function loadReport() {
+      const date = document.getElementById('report-date').value;
+      try {
+        const r = await api.getDailyReport(date);
+        document.getElementById('rep-revenue').textContent = formatRs(r.totalRevenue);
+        document.getElementById('rep-profit').textContent = formatRs(r.estimatedProfit);
+        document.getElementById('rep-count').textContent = r.transactionCount;
+
+        const tbody = document.getElementById('report-table');
+        const empty = document.getElementById('report-empty');
+        if (!r.sales.length) {
+          tbody.innerHTML = '';
+          empty.classList.remove('hidden');
+        } else {
+          empty.classList.add('hidden');
+          tbody.innerHTML = r.sales.map((s) => `
+            <tr class="border-t">
+              <td class="p-3 text-sm">${(s.created_at || '').slice(11, 16) || '—'}</td>
+              <td class="p-3">${s.product_name}</td>
+              <td class="p-3">${s.quantity}</td>
+              <td class="p-3 font-semibold">${formatRs(s.total)}</td>
+            </tr>
+          `).join('');
+        }
+
+        const low = await api.getLowStock();
+        document.getElementById('low-list').innerHTML = low.length
+          ? low.map((p) => `<li class="flex justify-between py-2 border-b"><span>${p.name}</span><span class="text-red-600 font-bold">${p.quantity} / alert at ${p.low_stock_threshold}</span></li>`).join('')
+          : '<li class="text-slate-400">No low stock items.</li>';
+        lucide.createIcons();
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    }
+
+    document.getElementById('btn-refresh').onclick = loadReport;
+    document.getElementById('btn-export').onclick = () => api.exportCsv();
+
+    document.getElementById('import-file').onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const csv = await file.text();
+      try {
+        const r = await api.importCsv(csv);
+        showToast(`Imported ${r.imported} products`, 'success');
+        loadReport();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      e.target.value = '';
+    };
+
+    loadReport();
+  </script>
+</body>
+</html>

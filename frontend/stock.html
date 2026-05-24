@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stock — Shop Stock</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-100 min-h-screen">
+  <div id="nav"></div>
+
+  <main class="max-w-3xl mx-auto px-4 py-6">
+    <h1 class="text-2xl font-bold text-slate-800 mb-6">Stock In / Out</h1>
+
+    <div class="flex gap-2 mb-6">
+      <button id="tab-in" class="flex-1 py-3 rounded-xl text-lg font-semibold bg-emerald-600 text-white">Add Stock (Purchase)</button>
+      <button id="tab-out" class="flex-1 py-3 rounded-xl text-lg font-semibold bg-white border-2 border-slate-300 text-slate-700">Reduce Stock</button>
+    </div>
+
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+      <form id="stock-form" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-600 mb-1">Select Product *</label>
+          <select id="product_id" required class="w-full border rounded-lg px-4 py-3 text-lg"></select>
+        </div>
+        <div id="stock-info" class="text-sm text-slate-500 hidden"></div>
+        <div>
+          <label class="block text-sm font-medium text-slate-600 mb-1">Quantity *</label>
+          <input id="quantity" type="number" min="1" required class="w-full border rounded-lg px-4 py-3 text-lg">
+        </div>
+        <div id="price-field">
+          <label class="block text-sm font-medium text-slate-600 mb-1">Buying Price per unit (Rs.)</label>
+          <input id="unit_price" type="number" min="0" step="0.01" class="w-full border rounded-lg px-4 py-3 text-lg">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-600 mb-1">Note (optional)</label>
+          <input id="note" class="w-full border rounded-lg px-4 py-3 text-lg" placeholder="e.g. From supplier">
+        </div>
+        <button type="submit" id="submit-btn" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-4 rounded-xl text-lg font-semibold">
+          Add Stock
+        </button>
+      </form>
+    </div>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    initPage('stock.html');
+    let products = [];
+    let mode = 'in';
+
+    async function loadProducts() {
+      products = await api.getProducts({});
+      const sel = document.getElementById('product_id');
+      sel.innerHTML = '<option value="">— Choose product —</option>' +
+        products.map((p) => `<option value="${p.id}">${p.name} (${p.quantity} in stock)</option>`).join('');
+    }
+
+    function setMode(m) {
+      mode = m;
+      const tabIn = document.getElementById('tab-in');
+      const tabOut = document.getElementById('tab-out');
+      const priceField = document.getElementById('price-field');
+      const submitBtn = document.getElementById('submit-btn');
+      if (m === 'in') {
+        tabIn.className = 'flex-1 py-3 rounded-xl text-lg font-semibold bg-emerald-600 text-white';
+        tabOut.className = 'flex-1 py-3 rounded-xl text-lg font-semibold bg-white border-2 border-slate-300 text-slate-700';
+        priceField.classList.remove('hidden');
+        submitBtn.textContent = 'Add Stock';
+        submitBtn.className = 'w-full bg-emerald-600 hover:bg-emerald-700 text-white py-4 rounded-xl text-lg font-semibold';
+      } else {
+        tabOut.className = 'flex-1 py-3 rounded-xl text-lg font-semibold bg-amber-600 text-white';
+        tabIn.className = 'flex-1 py-3 rounded-xl text-lg font-semibold bg-white border-2 border-slate-300 text-slate-700';
+        priceField.classList.add('hidden');
+        submitBtn.textContent = 'Reduce Stock';
+        submitBtn.className = 'w-full bg-amber-600 hover:bg-amber-700 text-white py-4 rounded-xl text-lg font-semibold';
+      }
+    }
+
+    document.getElementById('product_id').onchange = () => {
+      const p = products.find((x) => x.id == document.getElementById('product_id').value);
+      const info = document.getElementById('stock-info');
+      if (p) {
+        info.textContent = `Current stock: ${p.quantity} | Buy: ${formatRs(p.buying_price)} | Sell: ${formatRs(p.selling_price)}`;
+        info.classList.remove('hidden');
+        if (mode === 'in') document.getElementById('unit_price').value = p.buying_price;
+      } else {
+        info.classList.add('hidden');
+      }
+    };
+
+    document.getElementById('tab-in').onclick = () => setMode('in');
+    document.getElementById('tab-out').onclick = () => setMode('out');
+
+    document.getElementById('stock-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const product_id = document.getElementById('product_id').value;
+      const quantity = document.getElementById('quantity').value;
+      const note = document.getElementById('note').value;
+      try {
+        if (mode === 'in') {
+          await api.purchaseStock({
+            product_id,
+            quantity,
+            unit_price: document.getElementById('unit_price').value,
+            note,
+          });
+          showToast('Stock added successfully', 'success');
+        } else {
+          await api.reduceStock({ product_id, quantity, note });
+          showToast('Stock reduced', 'success');
+        }
+        document.getElementById('stock-form').reset();
+        document.getElementById('stock-info').classList.add('hidden');
+        loadProducts();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+
+    setMode('in');
+    loadProducts();
+  </script>
+</body>
+</html>

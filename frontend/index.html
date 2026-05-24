@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard — Shop Stock</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-100 min-h-screen">
+  <div id="nav"></div>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+    <h1 class="text-2xl font-bold text-slate-800 mb-6">Dashboard</h1>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200">
+        <p class="text-slate-500 text-sm">Total Products</p>
+        <p id="stat-products" class="text-3xl font-bold text-emerald-700 mt-1">—</p>
+      </div>
+      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200">
+        <p class="text-slate-500 text-sm">Stock Value (Cost)</p>
+        <p id="stat-value" class="text-3xl font-bold text-blue-700 mt-1">—</p>
+      </div>
+      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200">
+        <p class="text-slate-500 text-sm">Today's Sales</p>
+        <p id="stat-sales" class="text-3xl font-bold text-amber-600 mt-1">—</p>
+      </div>
+      <div class="bg-white rounded-xl p-5 shadow-sm border border-slate-200">
+        <p class="text-slate-500 text-sm">Low Stock Items</p>
+        <p id="stat-low" class="text-3xl font-bold text-red-600 mt-1">—</p>
+      </div>
+    </div>
+
+    <div class="grid lg:grid-cols-2 gap-6">
+      <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <h2 class="text-lg font-semibold text-slate-800 mb-4 flex items-center gap-2">
+          <i data-lucide="alert-triangle" class="w-5 h-5 text-red-500"></i>
+          Low Stock Alert
+        </h2>
+        <ul id="low-stock-list" class="space-y-2 text-slate-700"></ul>
+        <p id="low-stock-empty" class="text-slate-400 hidden">All stock levels are OK.</p>
+      </section>
+
+      <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <h2 class="text-lg font-semibold text-slate-800 mb-4 flex items-center gap-2">
+          <i data-lucide="receipt" class="w-5 h-5 text-emerald-600"></i>
+          Recent Sales
+        </h2>
+        <ul id="recent-sales" class="space-y-2 text-slate-700"></ul>
+        <p id="recent-empty" class="text-slate-400 hidden">No sales yet today.</p>
+      </section>
+    </div>
+
+    <div class="mt-8 flex flex-wrap gap-3">
+      <a href="sales.html" class="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-4 rounded-xl text-lg font-semibold">
+        <i data-lucide="plus-circle" class="w-6 h-6"></i>
+        New Sale
+      </a>
+      <a href="products.html" class="inline-flex items-center gap-2 bg-white border-2 border-emerald-600 text-emerald-700 px-6 py-4 rounded-xl text-lg font-semibold hover:bg-emerald-50">
+        <i data-lucide="package-plus" class="w-6 h-6"></i>
+        Add Product
+      </a>
+    </div>
+
+    <div id="features-panel"></div>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    initPage('index.html');
+
+    async function load() {
+      try {
+        const d = await api.getDashboard();
+        document.getElementById('stat-products').textContent = d.totalProducts;
+        document.getElementById('stat-value').textContent = formatRs(d.stockValue);
+        document.getElementById('stat-sales').textContent = formatRs(d.todaySales);
+        document.getElementById('stat-low').textContent = d.lowStock.length;
+
+        const lowList = document.getElementById('low-stock-list');
+        const lowEmpty = document.getElementById('low-stock-empty');
+        if (d.lowStock.length === 0) {
+          lowList.innerHTML = '';
+          lowEmpty.classList.remove('hidden');
+        } else {
+          lowEmpty.classList.add('hidden');
+          lowList.innerHTML = d.lowStock.map((p) => `
+            <li class="flex justify-between py-2 border-b border-slate-100">
+              <span>${p.name} <span class="text-slate-400 text-sm">(${p.category})</span></span>
+              <span class="text-red-600 font-semibold">${p.quantity} left</span>
+            </li>
+          `).join('');
+        }
+
+        const recent = document.getElementById('recent-sales');
+        const recentEmpty = document.getElementById('recent-empty');
+        if (!d.recentSales.length) {
+          recent.innerHTML = '';
+          recentEmpty.classList.remove('hidden');
+        } else {
+          recentEmpty.classList.add('hidden');
+          recent.innerHTML = d.recentSales.map((s) => `
+            <li class="flex justify-between py-2 border-b border-slate-100 text-sm">
+              <span>${s.product_name || 'Product'} × ${s.quantity}</span>
+              <span class="font-semibold">${formatRs(s.total)}</span>
+            </li>
+          `).join('');
+        }
+        lucide.createIcons();
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

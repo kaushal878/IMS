@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Products — Shop Stock</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-100 min-h-screen">
+  <div id="nav"></div>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+    <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+      <h1 class="text-2xl font-bold text-slate-800">Products</h1>
+      <button id="btn-add" class="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-3 rounded-xl text-lg font-semibold flex items-center gap-2">
+        <i data-lucide="plus" class="w-6 h-6"></i> Add Product
+      </button>
+    </div>
+
+    <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 mb-6 flex flex-wrap gap-3">
+      <input type="search" id="search" placeholder="Search by name..." class="flex-1 min-w-[200px] border border-slate-300 rounded-lg px-4 py-3 text-lg">
+      <select id="filter-category" class="border border-slate-300 rounded-lg px-4 py-3 text-lg">
+        <option value="All">All Categories</option>
+        <option>Kirana</option>
+        <option>Hardware</option>
+        <option>Clothes</option>
+        <option>Other</option>
+      </select>
+    </div>
+
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+      <table class="w-full text-left">
+        <thead class="bg-slate-50 text-slate-600">
+          <tr>
+            <th class="p-4">Name</th>
+            <th class="p-4">Category</th>
+            <th class="p-4">Buy</th>
+            <th class="p-4">Sell</th>
+            <th class="p-4">Qty</th>
+            <th class="p-4">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="product-table"></tbody>
+      </table>
+      <p id="empty-msg" class="p-8 text-center text-slate-400 hidden">No products found.</p>
+    </div>
+  </main>
+
+  <!-- Modal -->
+  <div id="modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-40 p-4">
+    <div class="bg-white rounded-xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
+      <h2 id="modal-title" class="text-xl font-bold mb-4">Add Product</h2>
+      <form id="product-form" class="space-y-4">
+        <input type="hidden" id="product-id">
+        <div>
+          <label class="block text-sm font-medium text-slate-600 mb-1">Product Name *</label>
+          <input id="name" required class="w-full border rounded-lg px-4 py-3 text-lg">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-600 mb-1">Category *</label>
+          <select id="category" required class="w-full border rounded-lg px-4 py-3 text-lg">
+            <option>Kirana</option>
+            <option>Hardware</option>
+            <option>Clothes</option>
+            <option>Other</option>
+          </select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-slate-600 mb-1">Buying Price (Rs.)</label>
+            <input id="buying_price" type="number" min="0" step="0.01" class="w-full border rounded-lg px-4 py-3 text-lg">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-600 mb-1">Selling Price (Rs.)</label>
+            <input id="selling_price" type="number" min="0" step="0.01" class="w-full border rounded-lg px-4 py-3 text-lg">
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-slate-600 mb-1">Quantity in Stock</label>
+            <input id="quantity" type="number" min="0" class="w-full border rounded-lg px-4 py-3 text-lg" value="0">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-600 mb-1">Low Stock Alert At</label>
+            <input id="low_stock_threshold" type="number" min="0" class="w-full border rounded-lg px-4 py-3 text-lg" value="5">
+          </div>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-600 mb-1">Supplier (optional)</label>
+          <input id="supplier" class="w-full border rounded-lg px-4 py-3 text-lg">
+        </div>
+        <div class="flex gap-3 pt-2">
+          <button type="submit" class="flex-1 bg-emerald-600 text-white py-3 rounded-xl text-lg font-semibold">Save</button>
+          <button type="button" id="btn-cancel" class="flex-1 border border-slate-300 py-3 rounded-xl text-lg">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script src="js/common.js"></script>
+  <script>
+    initPage('products.html');
+    const modal = document.getElementById('modal');
+    let products = [];
+
+    async function loadProducts() {
+      const search = document.getElementById('search').value;
+      const category = document.getElementById('filter-category').value;
+      try {
+        products = await api.getProducts({ search, category });
+        renderTable();
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('product-table');
+      const empty = document.getElementById('empty-msg');
+      if (!products.length) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      tbody.innerHTML = products.map((p) => `
+        <tr class="border-t border-slate-100 hover:bg-slate-50">
+          <td class="p-4 font-medium">${p.name}</td>
+          <td class="p-4"><span class="bg-slate-100 px-2 py-1 rounded text-sm">${p.category}</span></td>
+          <td class="p-4">${formatRs(p.buying_price)}</td>
+          <td class="p-4">${formatRs(p.selling_price)}</td>
+          <td class="p-4 ${p.quantity <= p.low_stock_threshold ? 'text-red-600 font-bold' : ''}">${p.quantity}</td>
+          <td class="p-4 flex gap-2">
+            <button data-edit="${p.id}" class="p-2 text-blue-600 hover:bg-blue-50 rounded-lg" title="Edit"><i data-lucide="pencil" class="w-5 h-5"></i></button>
+            <button data-del="${p.id}" class="p-2 text-red-600 hover:bg-red-50 rounded-lg" title="Delete"><i data-lucide="trash-2" class="w-5 h-5"></i></button>
+          </td>
+        </tr>
+      `).join('');
+      lucide.createIcons();
+
+      tbody.querySelectorAll('[data-edit]').forEach((btn) => {
+        btn.onclick = () => openEdit(Number(btn.dataset.edit));
+      });
+      tbody.querySelectorAll('[data-del]').forEach((btn) => {
+        btn.onclick = () => deleteProduct(Number(btn.dataset.del));
+      });
+    }
+
+    function openAdd() {
+      document.getElementById('modal-title').textContent = 'Add Product';
+      document.getElementById('product-form').reset();
+      document.getElementById('product-id').value = '';
+      document.getElementById('quantity').disabled = false;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function openEdit(id) {
+      const p = products.find((x) => x.id === id);
+      if (!p) return;
+      document.getElementById('modal-title').textContent = 'Edit Product';
+      document.getElementById('product-id').value = p.id;
+      document.getElementById('name').value = p.name;
+      document.getElementById('category').value = p.category;
+      document.getElementById('buying_price').value = p.buying_price;
+      document.getElementById('selling_price').value = p.selling_price;
+      document.getElementById('quantity').value = p.quantity;
+      document.getElementById('quantity').disabled = true;
+      document.getElementById('supplier').value = p.supplier || '';
+      document.getElementById('low_stock_threshold').value = p.low_stock_threshold;
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeModal() {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function deleteProduct(id) {
+      if (!confirm('Delete this product?')) return;
+      try {
+        await api.deleteProduct(id);
+        showToast('Product deleted', 'success');
+        loadProducts();
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    }
+
+    document.getElementById('btn-add').onclick = openAdd;
+    document.getElementById('btn-cancel').onclick = closeModal;
+    document.getElementById('search').oninput = () => loadProducts();
+    document.getElementById('filter-category').onchange = () => loadProducts();
+
+    document.getElementById('product-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('product-id').value;
+      const body = {
+        name: document.getElementById('name').value,
+        category: document.getElementById('category').value,
+        buying_price: document.getElementById('buying_price').value,
+        selling_price: document.getElementById('selling_price').value,
+        quantity: document.getElementById('quantity').value,
+        supplier: document.getElementById('supplier').value,
+        low_stock_threshold: document.getElementById('low_stock_threshold').value,
+      };
+      try {
+        if (id) {
+          delete body.quantity;
+          await api.updateProduct(id, body);
+          showToast('Product updated', 'success');
+        } else {
+          await api.createProduct(body);
+          showToast('Product added', 'success');
+        }
+        closeModal();
+        loadProducts();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+
+    loadProducts();
+  </script>
+</body>
+</html>
